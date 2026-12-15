@@ -1,5 +1,6 @@
 """Complex Bayesian inverse solvers."""
 
+from .cafs import CAFSResult, solve_cafs_b, solve_cafs_hga
 from .complex_sbl import (
     ComplexGroupSBL,
     MultiFrequencyHyperSBL,
@@ -59,6 +60,9 @@ from .v3_uncertain import (
 )
 
 __all__ = [
+    "CAFSResult",
+    "solve_cafs_b",
+    "solve_cafs_hga",
     "ComplexGroupSBL",
     "CalibratedChampagneResult",
     "DepthCompensation",

@@ -10,7 +10,12 @@ requires-python = ">=3.11,<3.12"
 dependencies = [
   "numpy>=2.0",
   "scipy>=1.14",
+  "pygeodesic>=0.1.11",
+  "scikit-learn>=1.5",
 ]
+
+[project.optional-dependencies]
+mne = ["mne>=1.8"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

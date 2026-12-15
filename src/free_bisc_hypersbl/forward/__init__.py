@@ -11,6 +11,7 @@ from .global_matrix import (
     solve_frequency_forward,
     build_oriented_leadfield_family,
 )
+from .hga import hga_admittance, hga_leadfields
 from .reference import (
     apply_reference,
     average_reference_matrix,
@@ -72,6 +73,8 @@ from .v3_full_source_library import (
 )
 
 __all__ = [
+    "hga_admittance",
+    "hga_leadfields",
     "EPSILON_0_F_PER_M",
     "CalibrationSpec",
     "ForwardSolution",
