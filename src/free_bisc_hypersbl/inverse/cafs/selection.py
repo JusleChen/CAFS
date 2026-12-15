@@ -3,10 +3,34 @@
 from dataclasses import dataclass
 
 import numpy as np
+from scipy import linalg
 
-from ..baselines import _orthonormal_basis, _selected_least_squares, _signal_subspace
 from .centers import MIN_SPACING_MM
 from .evidence import fold_map
+
+
+def _signal_subspace(y: np.ndarray, rank: int) -> np.ndarray:
+    rank = max(1, min(int(rank), min(y.shape)))
+    left, _, _ = linalg.svd(y, full_matrices=False, check_finite=False)
+    return np.asarray(left[:, :rank], dtype=np.complex128)
+
+
+def _orthonormal_basis(matrix: np.ndarray, tolerance: float = 1.0e-10) -> np.ndarray:
+    left, singular, _ = linalg.svd(matrix, full_matrices=False, check_finite=False)
+    if singular.size == 0 or singular[0] <= 0.0:
+        return np.empty((matrix.shape[0], 0), dtype=np.complex128)
+    keep = singular > tolerance * singular[0]
+    return np.asarray(left[:, keep], dtype=np.complex128)
+
+
+def _selected_residual(lead, data, groups):
+    columns = [3 * site + axis for site in groups for axis in range(3)]
+    coefficients, _, _, _ = linalg.lstsq(
+        lead[:, columns], data, cond=1.0e-10, check_finite=False
+    )
+    estimate = np.zeros((lead.shape[1], data.shape[1]), dtype=np.complex128)
+    estimate[columns] = coefficients
+    return data - lead @ estimate
 
 
 class PackedBasis:
@@ -68,8 +92,7 @@ def _nominate(lead, y, packed):
     for i in range(count):
         signal = _signal_subspace(residual, count - i)
         selected.append(packed.choose(signal, selected))
-        estimate, _ = _selected_least_squares(lead, y, selected, 3)
-        residual = y - lead @ estimate
+        residual = _selected_residual(lead, y, selected)
     return selected
 
 

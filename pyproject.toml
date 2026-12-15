@@ -5,11 +5,11 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "free-bisc-hypersbl"
 version = "0.1.0"
-description = "Bilevel self-calibrating complex hyperspherical-harmonic sparse Bayesian EEG source inversion"
+description = "Clinical CAFS EEG source localization and multifrequency HGA"
 requires-python = ">=3.11,<3.12"
 dependencies = [
   "numpy>=2.0",
-  "scipy>=1.14",
+  "scipy>=1.15",
   "pygeodesic>=0.1.11",
   "scikit-learn>=1.5",
 ]
@@ -19,3 +19,5 @@ mne = ["mne>=1.8"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
+include = ["free_bisc_hypersbl", "free_bisc_hypersbl.forward", "free_bisc_hypersbl.inverse", "free_bisc_hypersbl.inverse.cafs"]
+namespaces = false

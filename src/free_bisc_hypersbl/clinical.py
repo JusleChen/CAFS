@@ -19,6 +19,17 @@ MASS_CORE = 0.90
 
 
 @dataclass(frozen=True)
+class EEGSpectrum:
+    """Complex snapshots and the sensor transform shared by all lead fields."""
+
+    whitener: np.ndarray
+    observations: tuple[np.ndarray, ...]
+    frequencies_hz: tuple[float, ...]
+    noise_window: tuple[int, int]
+    event_samples: tuple[int | None, int, int]
+
+
+@dataclass(frozen=True)
 class ClinicalInput:
     """Whitened lead and three complex DPSS snapshots per retained frequency."""
 
@@ -136,6 +147,41 @@ def _align(data, lead, eeg_channels, lead_channels):
     return data[[rows[name] for name in lead_channels]], lead
 
 
+def prepare_eeg(
+    eeg, fs_hz, *, highpass_hz, lowpass_hz, event_frames=None
+) -> EEGSpectrum:
+    """Whiten a channel-by-time average in volts and compute DPSS snapshots.
+
+    The returned whitener applies to unreferenced fields in EEG channel order.
+    Filter limits describe the existing recording in Hz.
+    """
+    if np.iscomplexobj(eeg):
+        raise ValueError("expected a real EEG waveform")
+    data = np.asarray(eeg, dtype=float)
+    if (
+        data.ndim != 2
+        or len(data) < 2
+        or data.shape[1] < 16
+        or not np.isfinite(data).all()
+    ):
+        raise ValueError(
+            "expected finite EEG with at least two channels and 16 samples"
+        )
+    fs = float(fs_hz)
+    if not np.isfinite(fs) or not 0 <= highpass_hz < lowpass_hz <= fs / 2:
+        raise ValueError("invalid sampling frequency or passband")
+    event = _phases(data, fs, event_frames)
+    bands = _legal_bands(highpass_hz, lowpass_hz, data.shape[1], fs)
+    if not bands:
+        raise ValueError("no DPSS band fits the passband and recording duration")
+    white, y, window = _whiten(data, fs, event)
+    y -= y.mean(axis=1, keepdims=True)
+    ts = np.arange(data.shape[1]) / fs
+    taper, _ = dpss(len(ts), 2.0, Kmax=3, return_ratios=True)
+    ys = tuple(y @ (taper * np.exp(-2j * np.pi * freq * ts)).T for freq in bands)
+    return EEGSpectrum(white, ys, tuple(bands), window, event)
+
+
 def prepare_clinical(
     eeg,
     fs_hz,
@@ -155,38 +201,39 @@ def prepare_clinical(
     frames are one-based at 125 Hz for 125 Hz EEG and at 250 Hz otherwise.
     Output sample indices are zero-based with an exclusive noise-window end.
     """
-    if np.iscomplexobj(eeg) or np.iscomplexobj(leadfield):
-        raise ValueError("expected real EEG and an unwhitened real BEM lead")
-    data = np.asarray(eeg, dtype=float)
+    if np.iscomplexobj(leadfield):
+        raise ValueError("expected an unwhitened real BEM lead")
+    data = np.asarray(eeg)
     matrix = np.asarray(leadfield, dtype=float)
     if (
         data.ndim != 2
-        or data.shape[1] < 16
         or matrix.ndim != 2
         or len(matrix) < 2
-        or matrix.shape[1] == 0
+        or not matrix.shape[1]
         or matrix.shape[1] % 3
+        or not np.isfinite(matrix).all()
     ):
-        raise ValueError("expected channels by samples and channels by XYZ arrays")
+        raise ValueError(
+            "expected channels by samples and finite channels by XYZ arrays"
+        )
     data, matrix = _align(data, matrix, eeg_channels, lead_channels)
-    if not np.isfinite(data).all() or not np.isfinite(matrix).all():
-        raise ValueError("EEG and BEM lead must be finite")
-    fs = float(fs_hz)
-    if not np.isfinite(fs) or not 0 <= highpass_hz < lowpass_hz <= fs / 2:
-        raise ValueError("invalid sampling frequency or passband")
-    event = _phases(data, fs, event_frames)
-    bands = _legal_bands(highpass_hz, lowpass_hz, data.shape[1], fs)
-    if not bands:
-        raise ValueError("no DPSS band fits the passband and recording duration")
-    white, y, window = _whiten(data, fs, event)
-    y -= y.mean(axis=1, keepdims=True)
-    ts = np.arange(data.shape[1]) / fs
-    taper, _ = dpss(len(ts), 2.0, Kmax=3, return_ratios=True)
-    ys = tuple(y @ (taper * np.exp(-2j * np.pi * freq * ts)).T for freq in bands)
-    lead = white @ matrix
+    spectrum = prepare_eeg(
+        data,
+        fs_hz,
+        highpass_hz=highpass_hz,
+        lowpass_hz=lowpass_hz,
+        event_frames=event_frames,
+    )
+    lead = spectrum.whitener @ matrix
     if np.linalg.matrix_rank(lead) != len(lead):
         raise ValueError("projected lead is rank deficient")
-    return ClinicalInput(lead, ys, tuple(bands), window, event)
+    return ClinicalInput(
+        lead,
+        spectrum.observations,
+        spectrum.frequencies_hz,
+        spectrum.noise_window,
+        spectrum.event_samples,
+    )
 
 
 def _adjacency(vertices, faces):
@@ -394,8 +441,10 @@ def solve_clinical_mne(
 __all__ = [
     "ClinicalInput",
     "ClinicalResult",
+    "EEGSpectrum",
     "Region",
     "prepare_clinical",
+    "prepare_eeg",
     "solve_clinical",
     "solve_clinical_mne",
 ]

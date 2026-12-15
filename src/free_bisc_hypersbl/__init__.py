@@ -1,4 +1,4 @@
-"""Free-BiSC-HyperSBL reference implementation."""
+"""CAFS clinical EEG source localization and multifrequency HGA."""
 
 from .version import __version__
 
